@@ -1,2 +1,5 @@
 node_modules/
 *.log
+sea-prep.blob
+/pr-diff-reviewer
+/pr-diff-reviewer.exe

@@ -1,0 +1,17 @@
+{
+  "name": "pr-diff-reviewer",
+  "version": "0.1.0",
+  "description": "Local PR diff viewer with per-file/per-hunk review tracking",
+  "private": true,
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "build:sea": "node scripts/build-sea.js"
+  },
+  "engines": {
+    "node": ">=20.12.0"
+  },
+  "devDependencies": {
+    "postject": "^1.0.0-alpha.6"
+  }
+}

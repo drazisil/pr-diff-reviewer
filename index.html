@@ -212,6 +212,18 @@
     color: var(--muted);
     padding: 1rem 0;
   }
+  .auth-user {
+    font-size: 0.85rem;
+    color: var(--muted);
+    margin-bottom: 0.75rem;
+  }
+  .device-code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 1.6rem;
+    letter-spacing: 0.15em;
+    font-weight: 700;
+    margin: 0.5rem 0;
+  }
 </style>
 </head>
 <body>
@@ -219,26 +231,41 @@
     <h1>PR Diff Reviewer</h1>
 
     <div class="controls">
-      <div class="mode-toggle">
-        <button type="button" id="modeUrlBtn" class="active">GitHub PR</button>
-        <button type="button" id="modePasteBtn">Paste diff</button>
-      </div>
-
-      <div id="urlModePanel">
-        <div class="row">
-          <input type="text" id="prInput" placeholder="owner/repo#123 or https://github.com/owner/repo/pull/123">
-          <button type="button" class="primary" id="loadPrBtn">Load</button>
+      <div id="authPanel">
+        <p class="status-line">Sign in with GitHub to load PRs.</p>
+        <button type="button" class="primary" id="signInBtn">Sign in with GitHub</button>
+        <div id="authDeviceInfo" style="display:none; margin-top:0.75rem">
+          <p>Enter this code at
+            <a id="authVerifyLink" href="#" target="_blank" rel="noopener noreferrer">github.com/login/device</a>:
+          </p>
+          <div class="device-code" id="authUserCode"></div>
+          <div class="status-line" id="authPollStatus"></div>
         </div>
       </div>
 
-      <div id="pasteModePanel" style="display:none">
-        <textarea id="pasteInput" placeholder="Paste a unified diff (e.g. from `git diff` or `gh pr diff`)..."></textarea>
-        <div class="row" style="margin-top:0.6rem">
-          <button type="button" class="primary" id="loadPasteBtn">Load pasted diff</button>
+      <div id="mainControls" style="display:none">
+        <div class="auth-user" id="authUser"></div>
+        <div class="mode-toggle">
+          <button type="button" id="modeUrlBtn" class="active">GitHub PR</button>
+          <button type="button" id="modePasteBtn">Paste diff</button>
         </div>
-      </div>
 
-      <div id="statusLine" class="status-line"></div>
+        <div id="urlModePanel">
+          <div class="row">
+            <input type="text" id="prInput" placeholder="owner/repo#123 or https://github.com/owner/repo/pull/123">
+            <button type="button" class="primary" id="loadPrBtn">Load</button>
+          </div>
+        </div>
+
+        <div id="pasteModePanel" style="display:none">
+          <textarea id="pasteInput" placeholder="Paste a unified diff (e.g. from `git diff` or `gh pr diff`)..."></textarea>
+          <div class="row" style="margin-top:0.6rem">
+            <button type="button" class="primary" id="loadPasteBtn">Load pasted diff</button>
+          </div>
+        </div>
+
+        <div id="statusLine" class="status-line"></div>
+      </div>
     </div>
 
     <div id="prHeader" class="pr-header" style="display:none"></div>
@@ -353,6 +380,108 @@
     statusLine.textContent = msg || "";
     statusLine.className = "status-line" + (isError ? " error" : "");
   }
+
+  // ---- auth ----
+
+  var authPanel = document.getElementById("authPanel");
+  var mainControls = document.getElementById("mainControls");
+  var authUser = document.getElementById("authUser");
+  var signInBtn = document.getElementById("signInBtn");
+  var authDeviceInfo = document.getElementById("authDeviceInfo");
+  var authVerifyLink = document.getElementById("authVerifyLink");
+  var authUserCode = document.getElementById("authUserCode");
+  var authPollStatus = document.getElementById("authPollStatus");
+  var authPollTimer = null;
+
+  function showSignedIn(login) {
+    authPanel.style.display = "none";
+    mainControls.style.display = "";
+    authUser.textContent = login ? "Signed in as " + login : "";
+  }
+
+  function showSignedOut() {
+    authPanel.style.display = "";
+    mainControls.style.display = "none";
+  }
+
+  function checkAuthStatus() {
+    fetch("/api/auth/status")
+      .then(function (r) { return r.json(); })
+      .then(function (body) {
+        if (body.authenticated) {
+          showSignedIn(body.login);
+        } else {
+          showSignedOut();
+        }
+      })
+      .catch(function () { showSignedOut(); });
+  }
+
+  function stopAuthPolling() {
+    if (authPollTimer) {
+      clearTimeout(authPollTimer);
+      authPollTimer = null;
+    }
+  }
+
+  function pollAuthOnce(interval) {
+    fetch("/api/auth/poll")
+      .then(function (r) { return r.json(); })
+      .then(function (body) {
+        if (body.status === "authorized") {
+          authPollStatus.textContent = "";
+          authDeviceInfo.style.display = "none";
+          signInBtn.disabled = false;
+          checkAuthStatus();
+          return;
+        }
+        if (body.status === "pending") {
+          authPollStatus.textContent = "Waiting for authorization...";
+          authPollTimer = setTimeout(function () { pollAuthOnce(body.interval || interval); }, (body.interval || interval) * 1000);
+          return;
+        }
+        if (body.status === "expired") {
+          authPollStatus.textContent = "Code expired - click sign in to try again.";
+          signInBtn.disabled = false;
+          return;
+        }
+        if (body.status === "denied") {
+          authPollStatus.textContent = "Authorization denied.";
+          signInBtn.disabled = false;
+          return;
+        }
+        authPollStatus.textContent = "Error: " + (body.error || "unknown error");
+        signInBtn.disabled = false;
+      })
+      .catch(function (err) {
+        authPollStatus.textContent = "Error: " + err.message;
+        signInBtn.disabled = false;
+      });
+  }
+
+  function startSignIn() {
+    stopAuthPolling();
+    signInBtn.disabled = true;
+    authPollStatus.textContent = "";
+    fetch("/api/auth/start", { method: "POST" })
+      .then(function (r) { return r.json().then(function (body) { return { ok: r.ok, body: body }; }); })
+      .then(function (result) {
+        if (!result.ok) throw new Error(result.body.error || "failed to start sign in");
+        var body = result.body;
+        authVerifyLink.href = body.verification_uri;
+        authVerifyLink.textContent = body.verification_uri;
+        authUserCode.textContent = body.user_code;
+        authDeviceInfo.style.display = "";
+        pollAuthOnce(body.interval || 5);
+      })
+      .catch(function (err) {
+        authPollStatus.textContent = "Error: " + err.message;
+        authDeviceInfo.style.display = "";
+        signInBtn.disabled = false;
+      });
+  }
+
+  signInBtn.addEventListener("click", startSignIn);
 
   function parsePrRef(raw) {
     raw = raw.trim();
@@ -609,6 +738,7 @@
   prInput.addEventListener("keydown", function (e) { if (e.key === "Enter") loadFromGitHub(); });
   document.getElementById("loadPasteBtn").addEventListener("click", loadFromPaste);
 
+  checkAuthStatus();
   render();
 })();
 </script>

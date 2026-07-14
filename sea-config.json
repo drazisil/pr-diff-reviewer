@@ -1,0 +1,7 @@
+{
+  "main": "server.js",
+  "output": "sea-prep.blob",
+  "assets": {
+    "index.html": "index.html"
+  }
+}
