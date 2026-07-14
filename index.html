@@ -1,0 +1,616 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PR Diff Reviewer</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f5f5f7;
+    --card: #ffffff;
+    --text: #1c1c1e;
+    --muted: #6e6e73;
+    --border: #d8d8dc;
+    --accent: #3478f6;
+    --danger: #d94b4b;
+    --add-bg: #e6ffed;
+    --add-text: #22863a;
+    --del-bg: #ffeef0;
+    --del-text: #b31d28;
+    --ctx-text: #57606a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1c1c1e;
+      --card: #2c2c2e;
+      --text: #f2f2f7;
+      --muted: #9a9aa0;
+      --border: #3a3a3c;
+      --accent: #5c9dff;
+      --danger: #ff6b6b;
+      --add-bg: #033a16;
+      --add-text: #7ee2a8;
+      --del-bg: #3d0d13;
+      --del-text: #ff9aa6;
+      --ctx-text: #b0b6bd;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    padding: 2rem 1rem 4rem;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  .wrap {
+    max-width: 900px;
+    margin: 0 auto;
+  }
+  h1 {
+    font-size: 1.3rem;
+    margin: 0 0 1rem;
+  }
+  .controls {
+    background: var(--card);
+    border-radius: 12px;
+    padding: 1rem;
+    margin-bottom: 1.25rem;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.12);
+  }
+  .mode-toggle {
+    display: flex;
+    gap: 0.5rem;
+    margin-bottom: 0.75rem;
+  }
+  .mode-toggle button {
+    font: inherit;
+    cursor: pointer;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text);
+    border-radius: 8px;
+    padding: 0.4rem 0.8rem;
+    font-size: 0.85rem;
+  }
+  .mode-toggle button.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+  .row {
+    display: flex;
+    gap: 0.5rem;
+  }
+  input[type="text"], textarea {
+    flex: 1;
+    padding: 0.55rem 0.7rem;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text);
+    font-size: 0.95rem;
+    font-family: inherit;
+  }
+  textarea {
+    width: 100%;
+    min-height: 160px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.8rem;
+    resize: vertical;
+  }
+  button.primary {
+    font: inherit;
+    cursor: pointer;
+    border: 1px solid var(--accent);
+    background: var(--accent);
+    color: #fff;
+    border-radius: 8px;
+    padding: 0.55rem 1rem;
+    font-size: 0.95rem;
+    white-space: nowrap;
+  }
+  .status-line {
+    margin-top: 0.6rem;
+    font-size: 0.85rem;
+    color: var(--muted);
+  }
+  .status-line.error { color: var(--danger); }
+  .pr-header {
+    margin-bottom: 1rem;
+  }
+  .pr-header a {
+    color: var(--accent);
+  }
+  .file {
+    background: var(--card);
+    border-radius: 10px;
+    margin-bottom: 0.8rem;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+    overflow: hidden;
+  }
+  .file-header {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.6rem 0.8rem;
+    border-bottom: 1px solid var(--border);
+  }
+  .file.collapsed .file-header { border-bottom: none; }
+  .file-header input[type="checkbox"] { flex-shrink: 0; }
+  .file-name {
+    flex: 1;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.88rem;
+    word-break: break-all;
+  }
+  .badge {
+    font-size: 0.7rem;
+    padding: 0.15rem 0.5rem;
+    border-radius: 999px;
+    text-transform: uppercase;
+    font-weight: 600;
+    flex-shrink: 0;
+  }
+  .badge.added { background: var(--add-bg); color: var(--add-text); }
+  .badge.removed { background: var(--del-bg); color: var(--del-text); }
+  .badge.modified { background: var(--border); color: var(--muted); }
+  .badge.renamed { background: var(--border); color: var(--muted); }
+  .stats { font-size: 0.8rem; color: var(--muted); flex-shrink: 0; }
+  .stats .add { color: var(--add-text); }
+  .stats .del { color: var(--del-text); }
+  .file-body.hidden { display: none; }
+  .hunk {
+    border-bottom: 1px solid var(--border);
+  }
+  .hunk:last-child { border-bottom: none; }
+  .hunk-header {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.4rem 0.8rem;
+    background: var(--bg);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.78rem;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .hunk-header input[type="checkbox"] { flex-shrink: 0; cursor: pointer; }
+  .hunk-header .hunk-summary { flex: 1; }
+  .hunk-header .reviewed-tag {
+    color: var(--add-text);
+    font-weight: 600;
+    flex-shrink: 0;
+  }
+  .hunk-body {
+    overflow-x: auto;
+  }
+  .hunk-body.hidden { display: none; }
+  .hunk-body pre {
+    margin: 0;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.78rem;
+    line-height: 1.5;
+  }
+  .diff-line {
+    display: block;
+    padding: 0 0.8rem;
+    white-space: pre;
+  }
+  .diff-line.add { background: var(--add-bg); color: var(--add-text); }
+  .diff-line.del { background: var(--del-bg); color: var(--del-text); }
+  .diff-line.ctx { color: var(--ctx-text); }
+  .no-patch {
+    padding: 0.6rem 0.8rem;
+    color: var(--muted);
+    font-size: 0.85rem;
+    font-style: italic;
+  }
+  .empty {
+    color: var(--muted);
+    padding: 1rem 0;
+  }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>PR Diff Reviewer</h1>
+
+    <div class="controls">
+      <div class="mode-toggle">
+        <button type="button" id="modeUrlBtn" class="active">GitHub PR</button>
+        <button type="button" id="modePasteBtn">Paste diff</button>
+      </div>
+
+      <div id="urlModePanel">
+        <div class="row">
+          <input type="text" id="prInput" placeholder="owner/repo#123 or https://github.com/owner/repo/pull/123">
+          <button type="button" class="primary" id="loadPrBtn">Load</button>
+        </div>
+      </div>
+
+      <div id="pasteModePanel" style="display:none">
+        <textarea id="pasteInput" placeholder="Paste a unified diff (e.g. from `git diff` or `gh pr diff`)..."></textarea>
+        <div class="row" style="margin-top:0.6rem">
+          <button type="button" class="primary" id="loadPasteBtn">Load pasted diff</button>
+        </div>
+      </div>
+
+      <div id="statusLine" class="status-line"></div>
+    </div>
+
+    <div id="prHeader" class="pr-header" style="display:none"></div>
+    <div id="fileList"></div>
+  </div>
+
+<script>
+(function () {
+  "use strict";
+
+  var STORAGE_KEY = "prReviewerState";
+
+  function loadAllState() {
+    var raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return {};
+    try {
+      var parsed = JSON.parse(raw);
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch (e) {
+      console.warn("prReviewerState: corrupt localStorage, resetting", e);
+      return {};
+    }
+  }
+
+  function saveAllState(all) {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(all));
+  }
+
+  function getPrState(all, key) {
+    if (!all[key]) all[key] = { readFiles: [], readHunks: [] };
+    return all[key];
+  }
+
+  function hashString(s) {
+    var h = 5381;
+    for (var i = 0; i < s.length; i++) {
+      h = ((h << 5) + h + s.charCodeAt(i)) | 0;
+    }
+    return (h >>> 0).toString(36);
+  }
+
+  // ---- unified diff parsing ----
+
+  var HUNK_HEADER_RE = /^@@ .* @@/;
+
+  // patchText: one file's patch (as returned by GitHub's /pulls/{n}/files
+  // "patch" field, or a slice of a pasted full diff). Returns an array of
+  // { header, lines: [{type, text}], add, del }.
+  function parseHunks(patchText) {
+    if (!patchText) return [];
+    var lines = patchText.split("\n");
+    var hunks = [];
+    var current = null;
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i];
+      if (HUNK_HEADER_RE.test(line)) {
+        current = { header: line, lines: [], add: 0, del: 0 };
+        hunks.push(current);
+        continue;
+      }
+      if (!current) continue; // stray content before the first @@ header
+      var type = "ctx";
+      if (line[0] === "+") { type = "add"; current.add++; }
+      else if (line[0] === "-") { type = "del"; current.del++; }
+      current.lines.push({ type: type, text: line });
+    }
+    return hunks;
+  }
+
+  // Splits a full pasted unified diff (multiple files) into
+  // [{filename, status, patch}] using the same shape the GitHub API gives
+  // us, so both input modes can share one rendering path.
+  function parseFullDiff(diffText) {
+    var fileBlocks = diffText.split(/\ndiff --git /).map(function (block, i) {
+      return i === 0 ? block : "diff --git " + block;
+    });
+    var files = [];
+    fileBlocks.forEach(function (block) {
+      if (!block.trim() || block.indexOf("diff --git") !== 0) return;
+      var lines = block.split("\n");
+      var filename = null;
+      var bodyStart = 0;
+      for (var i = 0; i < lines.length; i++) {
+        var m = lines[i].match(/^\+\+\+ b\/(.+)$/);
+        if (m) { filename = m[1]; bodyStart = i + 1; break; }
+        var mDel = lines[i].match(/^--- a\/(.+)$/);
+        if (mDel && !filename) filename = mDel[1]; // fallback if no +++ line (pure delete)
+      }
+      if (!filename) {
+        var gm = lines[0].match(/^diff --git a\/(\S+) b\/(\S+)/);
+        filename = gm ? gm[2] : "unknown file";
+      }
+      var patch = lines.slice(bodyStart).join("\n");
+      files.push({ filename: filename, status: "modified", additions: 0, deletions: 0, patch: patch });
+    });
+    return files;
+  }
+
+  // ---- state ----
+
+  var currentKey = null;
+  var currentFiles = []; // [{filename, status, additions, deletions, hunks}]
+  var allState = loadAllState();
+
+  var prInput = document.getElementById("prInput");
+  var pasteInput = document.getElementById("pasteInput");
+  var statusLine = document.getElementById("statusLine");
+  var prHeader = document.getElementById("prHeader");
+  var fileList = document.getElementById("fileList");
+
+  function setStatus(msg, isError) {
+    statusLine.textContent = msg || "";
+    statusLine.className = "status-line" + (isError ? " error" : "");
+  }
+
+  function parsePrRef(raw) {
+    raw = raw.trim();
+    var urlMatch = raw.match(/github\.com\/([^\/]+)\/([^\/]+)\/pull\/(\d+)/);
+    if (urlMatch) return { repo: urlMatch[1] + "/" + urlMatch[2], number: urlMatch[3] };
+    var shortMatch = raw.match(/^([^\/\s]+\/[^\/\s#]+)#(\d+)$/);
+    if (shortMatch) return { repo: shortMatch[1], number: shortMatch[2] };
+    return null;
+  }
+
+  function loadFromGitHub() {
+    var ref = parsePrRef(prInput.value);
+    if (!ref) {
+      setStatus("Couldn't parse that as owner/repo#123 or a GitHub PR URL.", true);
+      return;
+    }
+    setStatus("Loading " + ref.repo + "#" + ref.number + " ...");
+    fetch("/api/pr?repo=" + encodeURIComponent(ref.repo) + "&number=" + encodeURIComponent(ref.number))
+      .then(function (r) { return r.json().then(function (body) { return { ok: r.ok, body: body }; }); })
+      .then(function (result) {
+        if (!result.ok) throw new Error(result.body.error || "request failed");
+        var data = result.body;
+        currentKey = ref.repo + "#" + ref.number;
+        currentFiles = data.files.map(function (f) {
+          return {
+            filename: f.filename,
+            status: f.status,
+            additions: f.additions,
+            deletions: f.deletions,
+            hunks: parseHunks(f.patch),
+          };
+        });
+        prHeader.style.display = "";
+        prHeader.innerHTML = "";
+        var link = document.createElement("a");
+        link.href = data.pr.url;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.textContent = "#" + data.pr.number + " " + data.pr.title + " (" + data.pr.state + ")";
+        prHeader.appendChild(link);
+        setStatus(currentFiles.length + " file(s) loaded.");
+        render();
+      })
+      .catch(function (err) {
+        setStatus("Error: " + err.message, true);
+      });
+  }
+
+  function loadFromPaste() {
+    var text = pasteInput.value;
+    if (!text.trim()) {
+      setStatus("Paste a diff first.", true);
+      return;
+    }
+    currentKey = "pasted:" + hashString(text);
+    currentFiles = parseFullDiff(text).map(function (f) {
+      return {
+        filename: f.filename,
+        status: f.status,
+        additions: f.additions,
+        deletions: f.deletions,
+        hunks: parseHunks(f.patch),
+      };
+    });
+    prHeader.style.display = "none";
+    setStatus(currentFiles.length + " file(s) parsed from pasted diff.");
+    render();
+  }
+
+  // ---- rendering ----
+
+  function isFileRead(prState, filename) {
+    return prState.readFiles.indexOf(filename) !== -1;
+  }
+  function isHunkRead(prState, hunkKey) {
+    return prState.readHunks.indexOf(hunkKey) !== -1;
+  }
+  function setFileRead(prState, filename, read) {
+    var idx = prState.readFiles.indexOf(filename);
+    if (read && idx === -1) prState.readFiles.push(filename);
+    if (!read && idx !== -1) prState.readFiles.splice(idx, 1);
+  }
+  function setHunkRead(prState, hunkKey, read) {
+    var idx = prState.readHunks.indexOf(hunkKey);
+    if (read && idx === -1) prState.readHunks.push(hunkKey);
+    if (!read && idx !== -1) prState.readHunks.splice(idx, 1);
+  }
+
+  function hunkKeyFor(filename, hunk) {
+    return filename + "\n" + hunk.header;
+  }
+
+  function render() {
+    fileList.innerHTML = "";
+
+    if (currentFiles.length === 0) {
+      var empty = document.createElement("div");
+      empty.className = "empty";
+      empty.textContent = "No files loaded yet.";
+      fileList.appendChild(empty);
+      return;
+    }
+
+    var prState = getPrState(allState, currentKey);
+
+    currentFiles.forEach(function (file) {
+      var allHunksRead = file.hunks.length > 0 && file.hunks.every(function (h) {
+        return isHunkRead(prState, hunkKeyFor(file.filename, h));
+      });
+      var fileRead = file.hunks.length === 0 ? isFileRead(prState, file.filename) : allHunksRead;
+
+      var fileEl = document.createElement("section");
+      fileEl.className = "file" + (fileRead ? " collapsed" : "");
+
+      var header = document.createElement("div");
+      header.className = "file-header";
+
+      var fileCb = document.createElement("input");
+      fileCb.type = "checkbox";
+      fileCb.checked = fileRead;
+      fileCb.title = "Mark whole file as read";
+
+      var name = document.createElement("span");
+      name.className = "file-name";
+      name.textContent = file.filename;
+
+      var badge = document.createElement("span");
+      badge.className = "badge " + file.status;
+      badge.textContent = file.status;
+
+      var stats = document.createElement("span");
+      stats.className = "stats";
+      var addSpan = document.createElement("span");
+      addSpan.className = "add";
+      addSpan.textContent = "+" + file.additions;
+      var delSpan = document.createElement("span");
+      delSpan.className = "del";
+      delSpan.textContent = " -" + file.deletions;
+      stats.appendChild(addSpan);
+      stats.appendChild(delSpan);
+
+      header.appendChild(fileCb);
+      header.appendChild(name);
+      header.appendChild(badge);
+      header.appendChild(stats);
+      fileEl.appendChild(header);
+
+      var body = document.createElement("div");
+      body.className = "file-body" + (fileRead ? " hidden" : "");
+
+      if (file.hunks.length === 0) {
+        var noPatch = document.createElement("div");
+        noPatch.className = "no-patch";
+        noPatch.textContent = "No inline diff available (binary file, or too large for GitHub to include a patch).";
+        body.appendChild(noPatch);
+      }
+
+      file.hunks.forEach(function (hunk) {
+        var hKey = hunkKeyFor(file.filename, hunk);
+        var hRead = isHunkRead(prState, hKey);
+
+        var hunkEl = document.createElement("div");
+        hunkEl.className = "hunk";
+
+        var hHeader = document.createElement("div");
+        hHeader.className = "hunk-header";
+
+        var hCb = document.createElement("input");
+        hCb.type = "checkbox";
+        hCb.checked = hRead;
+
+        var hSummary = document.createElement("span");
+        hSummary.className = "hunk-summary";
+        hSummary.textContent = hunk.header + "  ·  +" + hunk.add + " -" + hunk.del;
+
+        hHeader.appendChild(hCb);
+        hHeader.appendChild(hSummary);
+
+        if (hRead) {
+          var tag = document.createElement("span");
+          tag.className = "reviewed-tag";
+          tag.textContent = "reviewed";
+          hHeader.appendChild(tag);
+        }
+
+        var hBody = document.createElement("div");
+        hBody.className = "hunk-body" + (hRead ? " hidden" : "");
+        var pre = document.createElement("pre");
+        hunk.lines.forEach(function (line) {
+          var lineEl = document.createElement("span");
+          lineEl.className = "diff-line " + line.type;
+          lineEl.textContent = line.text;
+          pre.appendChild(lineEl);
+          pre.appendChild(document.createTextNode("\n"));
+        });
+        hBody.appendChild(pre);
+
+        function toggleHunk() {
+          var newState = !isHunkRead(prState, hKey);
+          setHunkRead(prState, hKey, newState);
+          saveAllState(allState);
+          render();
+        }
+        hCb.addEventListener("change", toggleHunk);
+        hHeader.addEventListener("click", function (e) {
+          if (e.target === hCb) return; // checkbox already handles its own change
+          toggleHunk();
+        });
+
+        hunkEl.appendChild(hHeader);
+        hunkEl.appendChild(hBody);
+        body.appendChild(hunkEl);
+      });
+
+      fileEl.appendChild(body);
+      fileList.appendChild(fileEl);
+
+      fileCb.addEventListener("change", function () {
+        var newState = fileCb.checked;
+        if (file.hunks.length === 0) {
+          setFileRead(prState, file.filename, newState);
+        } else {
+          file.hunks.forEach(function (h) {
+            setHunkRead(prState, hunkKeyFor(file.filename, h), newState);
+          });
+        }
+        saveAllState(allState);
+        render();
+      });
+    });
+  }
+
+  // ---- mode toggle wiring ----
+
+  var modeUrlBtn = document.getElementById("modeUrlBtn");
+  var modePasteBtn = document.getElementById("modePasteBtn");
+  var urlModePanel = document.getElementById("urlModePanel");
+  var pasteModePanel = document.getElementById("pasteModePanel");
+
+  modeUrlBtn.addEventListener("click", function () {
+    modeUrlBtn.classList.add("active");
+    modePasteBtn.classList.remove("active");
+    urlModePanel.style.display = "";
+    pasteModePanel.style.display = "none";
+  });
+  modePasteBtn.addEventListener("click", function () {
+    modePasteBtn.classList.add("active");
+    modeUrlBtn.classList.remove("active");
+    pasteModePanel.style.display = "";
+    urlModePanel.style.display = "none";
+  });
+
+  document.getElementById("loadPrBtn").addEventListener("click", loadFromGitHub);
+  prInput.addEventListener("keydown", function (e) { if (e.key === "Enter") loadFromGitHub(); });
+  document.getElementById("loadPasteBtn").addEventListener("click", loadFromPaste);
+
+  render();
+})();
+</script>
+</body>
+</html>
